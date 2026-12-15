@@ -22,6 +22,9 @@ focus on user-friendliness and security.
 - 🔑 **Optional password protection**
 - ⏰ **Configurable expiration times** (10 minutes to 30 days)
 - 🚫 **No tracking or analytics**
+- 🔏 **Verifiable builds** - every deploy publishes a manifest of the SHA-256 hashes of the files it serves; a GitHub
+  Actions workflow checks the live site against it and signs it with Sigstore
+  ([vailnote.com/verify](https://vailnote.com/verify))
 - 🛡️ **Privacy-preserving rate-limiting** using Anonymous Rate-Limited Credentials (ARC)
   [(View Implementation)](lib/rate-limiting/)
 - 🤖 **AI-agent ready** - an official CLI ([`cli/main.ts`](cli/main.ts)) that encrypts/decrypts locally, so agents can
@@ -211,4 +214,3 @@ Notes are limited to 46 KB of plaintext (the encrypted value must fit Deno KV's 
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE.md](LICENSE.md) file for details.
-

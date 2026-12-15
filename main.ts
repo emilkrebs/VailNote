@@ -33,6 +33,33 @@ const rateLimiter = new ArcRateLimiter({
 
 const rateLimitMiddleware = rateLimiter.middleware<State>();
 
+// The build writes /.well-known/vailnote-build.json into _fresh/client after
+// Fresh has generated its static file table, so staticFiles() cannot serve it.
+// Read it from disk instead (built: ../client relative to _fresh/server; dev:
+// ../_fresh/client relative to the repo root).
+const BUILD_MANIFEST_PATH = '/.well-known/vailnote-build.json';
+const BUILD_MANIFEST_URLS = [
+    new URL('../client/.well-known/vailnote-build.json', import.meta.url),
+    new URL('../_fresh/client/.well-known/vailnote-build.json', import.meta.url),
+];
+
+async function serveBuildManifest(): Promise<Response | null> {
+    for (const url of BUILD_MANIFEST_URLS) {
+        try {
+            const body = await Deno.readFile(url);
+            return new Response(body, {
+                headers: {
+                    'Content-Type': 'application/json; charset=utf-8',
+                    'Cache-Control': 'no-store',
+                },
+            });
+        } catch {
+            // Try the next location.
+        }
+    }
+    return null;
+}
+
 export { noteDatabase };
 
 export const app = new App<State>()
@@ -80,6 +107,13 @@ export const app = new App<State>()
         'X-Frame-Options': 'DENY',
         'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
     }))
+    .use(async (ctx: Context<State>) => {
+        if (ctx.req.method === 'GET' && ctx.url.pathname === BUILD_MANIFEST_PATH) {
+            const response = await serveBuildManifest();
+            if (response) return response;
+        }
+        return await ctx.next();
+    })
     // API errors (including 429 rate-limit responses) must be JSON, never
     // rendered as the HTML error page. Clients parse `message` from the body.
     // Note: Fresh matches error routes by URL segment, so `/api` (the shared
