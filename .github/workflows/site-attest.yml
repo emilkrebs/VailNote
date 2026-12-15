@@ -1,0 +1,91 @@
+name: Attest live site build
+
+# Deno Deploy sends this dispatch once a build completes and traffic is routed
+# to it. The payload names the deployment revision and the git commit built.
+on:
+  repository_dispatch:
+    types: [deno_deploy.build.routed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-attest-${{ github.event.client_payload.revision.id }}
+  cancel-in-progress: false
+
+jobs:
+  attest:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # OIDC token identifies this workflow to Sigstore; attestations: write
+      # stores the signed statement with GitHub.
+      id-token: write
+      attestations: write
+    steps:
+      - name: Setup repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@61fe2df320078202e33d7d5ad347e7dcfa0e8f31
+        with:
+          deno-version: v2.x
+
+      - name: Wait for the live site to serve this revision
+        id: live
+        env:
+          DEPLOY_REVISION: ${{ github.event.client_payload.revision.id }}
+        run: |
+          set -euo pipefail
+          matched=false
+          for i in $(seq 1 24); do
+            if curl -fsSL --max-time 10 https://vailnote.com/.well-known/vailnote-build.json -o manifest.json 2>/dev/null; then
+              live="$(jq -r '.buildId // ""' manifest.json)"
+              if [ "$live" = "$DEPLOY_REVISION" ]; then
+                matched=true
+                break
+              fi
+              echo "live buildId=$live, event revision=$DEPLOY_REVISION (attempt $i/24)"
+            else
+              echo "manifest not reachable yet (attempt $i/24)"
+            fi
+            sleep 5
+          done
+          if [ "$matched" != "true" ]; then
+            echo "::notice::vailnote.com is not serving revision $DEPLOY_REVISION - skipping (likely a preview build)."
+          fi
+          echo "matched=$matched" >> "$GITHUB_OUTPUT"
+
+      - name: Verify live files match the manifest
+        if: steps.live.outputs.matched == 'true'
+        run: deno run -A scripts/verify-site.ts --manifest manifest.json
+
+      - name: Write attestation predicate
+        if: steps.live.outputs.matched == 'true'
+        env:
+          DEPLOY_COMMIT: ${{ github.event.client_payload.revision.git.sha }}
+          DEPLOY_REVISION: ${{ github.event.client_payload.revision.id }}
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg commit "$DEPLOY_COMMIT" \
+            --arg revision "$DEPLOY_REVISION" \
+            --arg observedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --argjson filesVerified "$(jq '.files | length' manifest.json)" \
+            '{
+              schema: 1,
+              site: "https://vailnote.com",
+              commit: $commit,
+              revision: $revision,
+              observedAt: $observedAt,
+              filesVerified: $filesVerified
+            }' > predicate.json
+          cat predicate.json
+
+      - name: Attest live build manifest
+        if: steps.live.outputs.matched == 'true'
+        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1
+        with:
+          subject-path: manifest.json
+          predicate-type: https://vailnote.com/attestation/live-build/v1
+          predicate-path: predicate.json
