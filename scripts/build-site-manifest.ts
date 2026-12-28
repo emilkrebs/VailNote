@@ -3,8 +3,11 @@
  *
  * Runs as the last step of `deno task build`. It hashes every static file the
  * browser can fetch - the JavaScript bundles that run the client-side
- * encryption included - so `scripts/verify-site.ts` and visitors can compare a
- * live vailnote.com against the manifest the deploy serves.
+ * encryption included - so a live vailnote.com can be compared against it.
+ *
+ * The output depends only on the source and the build id: no timestamps or
+ * machine details. `.github/workflows/site-attest.yml` rebuilds the deployed
+ * commit and requires its manifest to be byte-identical to the live one.
  *
  * The build id must match the value Fresh bakes into the client bundle
  * (`@fresh/build-id`), which is why the env lookup below mirrors it.
@@ -69,7 +72,6 @@ async function main(): Promise<void> {
         schema: MANIFEST_SCHEMA,
         site: 'https://vailnote.com',
         buildId: await detectBuildId(),
-        generatedAt: new Date().toISOString(),
         files,
     };
 

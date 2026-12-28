@@ -3,14 +3,25 @@ import PageShell from '../components/PageShell.tsx';
 
 const VERIFY_COMMANDS = `curl -fsSL https://vailnote.com/.well-known/vailnote-build.json -o vailnote-build.json
 
-gh attestation verify vailnote-build.json \\
+commit=$(gh attestation verify vailnote-build.json \\
   --repo emilkrebs/VailNote \\
   --signer-workflow emilkrebs/VailNote/.github/workflows/site-attest.yml \\
-  --predicate-type https://vailnote.com/attestation/live-build/v1
+  --source-ref refs/heads/main \\
+  --predicate-type https://vailnote.com/attestation/live-build/v1 \\
+  --format json --jq '.[0].verificationResult.statement.predicate.commit') \\
+  && echo "Signed for commit $commit"
 
-deno run -A https://raw.githubusercontent.com/emilkrebs/VailNote/main/scripts/verify-site.ts \\
-  --manifest vailnote-build.json`;
+deno run --allow-net=vailnote.com --allow-read=vailnote-build.json \\
+  "https://raw.githubusercontent.com/emilkrebs/VailNote/$commit/scripts/verify-site.ts" \\
+  --manifest vailnote-build.json --create-note`;
 
+const REBUILD_COMMANDS = `git clone https://github.com/emilkrebs/VailNote && cd VailNote
+git checkout "$commit"
+DENO_DEPLOYMENT_ID=$(jq -r .buildId ../vailnote-build.json) deno task build
+cmp ../vailnote-build.json _fresh/client/.well-known/vailnote-build.json && echo "Identical"`;
+
+const codeBlockClass =
+    'mt-4 overflow-x-auto rounded-control border border-line-strong bg-bg p-4 font-mono text-[0.8125rem] leading-relaxed text-ink';
 const linkClass = 'text-accent-bright underline underline-offset-2 transition-colors hover:text-ink';
 
 export default function VerifyPage() {
@@ -18,7 +29,7 @@ export default function VerifyPage() {
         <>
             <Header
                 title='Verify this build'
-                description='VailNote publishes a signed manifest of the files vailnote.com serves, so anyone can check the code their browser runs against the open-source repository.'
+                description='Every VailNote deploy is rebuilt from its public source code and compared with the files vailnote.com serves. Check the signed result yourself.'
                 canonicalUrl='https://vailnote.com/verify'
             />
             <PageShell width='wide'>
@@ -26,7 +37,7 @@ export default function VerifyPage() {
                 <h1 class='mt-3 text-title'>Verify this build</h1>
                 <p class='mt-4 max-w-[65ch] text-[1.0625rem] leading-relaxed text-muted'>
                     VailNote's encryption runs in your browser, so the code your browser runs is the thing worth
-                    trusting. Every deploy of this site is built from the{' '}
+                    trusting. Every deploy of this site is rebuilt from the{' '}
                     <a
                         href='https://github.com/emilkrebs/VailNote'
                         target='_blank'
@@ -34,7 +45,8 @@ export default function VerifyPage() {
                         class={linkClass}
                     >
                         public repository
-                    </a>, with a signed record of the exact files it serves.
+                    </a>{' '}
+                    and compared with what vailnote.com serves. The result is signed, so you can check it.
                 </p>
 
                 <section class='mt-8 rounded-panel border border-line bg-surface p-5 sm:p-8'>
@@ -49,7 +61,7 @@ export default function VerifyPage() {
                             the encryption.
                         </li>
                         <li>
-                            When Deno Deploy routes a new build, a{' '}
+                            After each deploy, a{' '}
                             <a
                                 href='https://github.com/emilkrebs/VailNote/blob/main/.github/workflows/site-attest.yml'
                                 target='_blank'
@@ -58,13 +70,16 @@ export default function VerifyPage() {
                             >
                                 GitHub Actions workflow
                             </a>{' '}
-                            fetches that manifest from vailnote.com, re-hashes every file it lists, and checks the live
-                            bytes match.
+                            builds the same commit from source on its own machine. Its manifest must be identical to the
+                            live one, byte for byte.
                         </li>
                         <li>
-                            The workflow signs the manifest with a Sigstore attestation that records the Deno Deploy
-                            revision and the commit it was built from. The signature is stored with GitHub and logged in
-                            Sigstore's public transparency log.
+                            It then downloads every listed file from vailnote.com and checks the hashes. It also checks
+                            that the pages, including the one that decrypts notes, load no other scripts.
+                        </li>
+                        <li>
+                            Only if all of that passes, it signs the manifest together with the commit. The signature is
+                            stored with GitHub and logged in Sigstore's public transparency log.
                         </li>
                     </ol>
                 </section>
@@ -81,26 +96,58 @@ export default function VerifyPage() {
                             Deno 2
                         </a>.
                     </p>
-                    <pre class='mt-4 overflow-x-auto rounded-control border border-line-strong bg-bg p-4 font-mono text-[0.8125rem] leading-relaxed text-ink'>
+                    <pre class={codeBlockClass}>
                         <code>{VERIFY_COMMANDS}</code>
                     </pre>
                     <p class='mt-4 text-sm leading-relaxed text-muted'>
                         The <code class='font-mono text-ink'>gh</code>{' '}
-                        command fails unless the manifest was signed by this repository's{' '}
-                        <code class='font-mono text-ink'>site-attest.yml</code>{' '}
-                        workflow, and prints the commit and Deploy revision it was signed for. The Deno script fails
-                        unless every file vailnote.com serves matches that manifest and every bundle the page loads is
-                        covered by it.
+                        command fails unless this repository's workflow signed the manifest from the main branch. The
+                        Deno script comes from the signed commit and can only reach vailnote.com. It fails if a listed
+                        file differs or a page it checks loads any other script. To check the page that decrypts notes,
+                        it creates a note of random bytes that expires after 10 minutes.
                     </p>
+
+                    <h3 class='mt-8 font-semibold text-ink'>Or rebuild it yourself</h3>
+                    <p class='mt-2 text-[0.9375rem] text-muted'>
+                        This removes GitHub Actions from the chain: you compare the live manifest with your own build.
+                        Also needs git and jq.
+                    </p>
+                    <pre class={codeBlockClass}>
+                        <code>{REBUILD_COMMANDS}</code>
+                    </pre>
                 </section>
 
                 <section class='mt-6 rounded-panel border border-line bg-surface p-5 sm:p-8'>
                     <h2 class='text-lg font-semibold text-ink'>What it can and cannot tell you</h2>
                     <p class='mt-3 text-[0.9375rem] leading-relaxed text-muted'>
-                        If any byte the site serves changes without a matching signed manifest, the check fails -
-                        whether the change came from a bug or from someone who reached the server. A signature cannot
-                        stop a server from sending different code, and this page is served by the same server it
-                        describes: run the commands rather than take them on faith.
+                        A passing check means the scripts, styles and other static files you were served are the ones
+                        the public source code builds to, and the pages you checked ran no other scripts.
+                    </p>
+                    <ul class='mt-4 flex list-disc flex-col gap-3 pl-5 text-[0.9375rem] leading-relaxed text-muted marker:text-faint'>
+                        <li>
+                            It does not cover the code running on the server. That is why notes are encrypted before
+                            they leave your browser.
+                        </li>
+                        <li>
+                            It describes the responses you got when you ran it. A compromised server could send
+                            different code later, or only to certain visitors.
+                        </li>
+                        <li>
+                            This page comes from the same server it describes, so run the commands instead of taking its
+                            word for it.
+                        </li>
+                    </ul>
+                    <p class='mt-4 text-[0.9375rem] leading-relaxed text-muted'>
+                        If you need more than that, the{' '}
+                        <a
+                            href='https://github.com/emilkrebs/VailNote#readme'
+                            target='_blank'
+                            rel='noopener noreferrer'
+                            class={linkClass}
+                        >
+                            command-line client
+                        </a>{' '}
+                        encrypts and decrypts without loading any code from this site.
                     </p>
                 </section>
             </PageShell>
