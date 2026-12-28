@@ -5,7 +5,8 @@ name: Attest live site build
 #
 # Deno Deploy sends the dispatch once a build completes and traffic is routed to
 # it. The payload is treated as a claim: nothing is signed unless the commit is
-# on main and the rebuild matches. The manual trigger takes the same two values.
+# on main, Deno Deploy reported the build for it, and the rebuild matches. The
+# manual trigger takes the same two values.
 on:
   repository_dispatch:
     types: [deno_deploy.build.routed]
@@ -37,6 +38,9 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      statuses: read
     outputs:
       verified: ${{ steps.compare.outputs.verified }}
     steps:
@@ -80,33 +84,45 @@ jobs:
       - name: Compare the live manifest with the rebuild
         id: compare
         if: steps.source.outputs.on_main == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+
+          # The manifest cannot name its commit, because Deno Deploy builds without
+          # git metadata. Deploy does report each build id as a status on the commit.
+          has_build() { # <commit> <build id>
+            gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$1/statuses" --jq '.[]
+              | select(.creator.login == "deno-deploy[bot]" and .context == "deploy/emilkrebs/vailnote")
+              | .target_url | split("/") | last' > builds.txt
+            grep -Fxq -- "$2" builds.txt
+          }
+
+          if ! has_build "$DEPLOY_COMMIT" "$DEPLOY_REVISION"; then
+            echo "::error::Deno Deploy did not report build $DEPLOY_REVISION for $DEPLOY_COMMIT. Not signing."
+            exit 1
+          fi
+
           live=""
-          live_commit=""
           for i in $(seq 1 24); do
             if curl -fsSL --max-time 10 "$SITE/.well-known/vailnote-build.json" -o live.json; then
               live="$(jq -r '.buildId // ""' live.json || true)"
-              live_commit="$(jq -r '.commit // ""' live.json || true)"
               if [ "$live" = "$DEPLOY_REVISION" ]; then break; fi
             fi
             echo "live build is '$live', waiting for $DEPLOY_REVISION (attempt $i/24)"
             sleep 5
           done
           if [ "$live" != "$DEPLOY_REVISION" ]; then
-            # Only fine if a newer commit was deployed meanwhile, which gets its own run.
+            # Only fine if the live site has another build of this commit or a newer
+            # one on main, which gets its own run.
             git fetch --quiet origin main
-            if [[ "$live_commit" =~ ^[0-9a-f]{40}$ && "$live_commit" != "$DEPLOY_COMMIT" ]] &&
-              git merge-base --is-ancestor "$DEPLOY_COMMIT" "$live_commit" &&
-              git merge-base --is-ancestor "$live_commit" origin/main; then
-              echo "::notice::$SITE already serves the newer commit $live_commit - skipping."
-              exit 0
-            fi
-            echo "::error::$SITE does not serve revision $DEPLOY_REVISION, but build '$live' of commit '$live_commit'. Not signing."
-            exit 1
-          fi
-          if [ "$live_commit" != "$DEPLOY_COMMIT" ]; then
-            echo "::error::$SITE reports commit '$live_commit' for this build, not $DEPLOY_COMMIT. Not signing."
+            for commit in "$DEPLOY_COMMIT" $(git rev-list -n 50 "$DEPLOY_COMMIT..origin/main"); do
+              if [[ "$live" =~ ^[A-Za-z0-9-]+$ ]] && has_build "$commit" "$live"; then
+                echo "::notice::$SITE serves build $live of $commit instead - skipping."
+                exit 0
+              fi
+            done
+            echo "::error::$SITE does not serve build $DEPLOY_REVISION or a newer one, but '$live'. Not signing."
             exit 1
           fi
           if ! diff -u vailnote-build.json live.json; then

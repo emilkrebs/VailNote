@@ -8,7 +8,6 @@ const encode = (text: string) => new TextEncoder().encode(text);
 const INLINE_CSS = '.markdown-body:before{content:""}';
 const manifest: BuildManifest = {
     schema: 1,
-    commit: '0'.repeat(40),
     buildId: 'build1',
     files: {
         '/assets/client-entry-A.js': 'sha256-a',

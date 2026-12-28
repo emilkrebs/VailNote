@@ -27,8 +27,6 @@ const DEFAULT_PAGES = ['/', '/verify', '/privacy', '/terms', '/verify-site-missi
 
 export interface BuildManifest {
     schema: number;
-    /** Git commit the build was made from. Empty if the build had no git metadata. */
-    commit: string;
     buildId: string;
     /** SHA-256 of every file the site serves, by path. */
     files: Record<string, string>;
@@ -409,11 +407,7 @@ async function main(): Promise<void> {
     const entries = Object.entries(manifest.files);
 
     console.log(`origin:   ${origin}`);
-    console.log(
-        `manifest: ${manifestPath ?? manifestUrl} (build ${manifest.buildId || 'unknown'}, commit ${
-            manifest.commit || 'unknown'
-        })`,
-    );
+    console.log(`manifest: ${manifestPath ?? manifestUrl} (build ${manifest.buildId || 'unknown'})`);
 
     async function checkFiles(refs: string[]): Promise<void> {
         const results = await Promise.all(refs.map((ref) => checkFile(ref, origin, manifest)));
