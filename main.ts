@@ -73,7 +73,10 @@ export const app = new App<State>()
     .use(csrf({
         origin: ORIGIN,
     }))
-    .use(csp())
+    // The islands send notes with fetch(). Without JavaScript, or before it has
+    // loaded, the browser would submit the form itself and send the note in
+    // plaintext. scripts/verify-site.ts requires this directive.
+    .use(csp({ csp: ["form-action 'none'"] }))
     .use(async (ctx: Context<State>) => {
         // Skip rate limiting for read-only requests (GET/HEAD/OPTIONS). Only
         // mutating requests (e.g. POST /api/notes) are rate limited, so

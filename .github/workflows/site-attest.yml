@@ -83,17 +83,31 @@ jobs:
         run: |
           set -euo pipefail
           live=""
+          live_commit=""
           for i in $(seq 1 24); do
             if curl -fsSL --max-time 10 "$SITE/.well-known/vailnote-build.json" -o live.json; then
               live="$(jq -r '.buildId // ""' live.json || true)"
+              live_commit="$(jq -r '.commit // ""' live.json || true)"
               if [ "$live" = "$DEPLOY_REVISION" ]; then break; fi
             fi
             echo "live build is '$live', waiting for $DEPLOY_REVISION (attempt $i/24)"
             sleep 5
           done
           if [ "$live" != "$DEPLOY_REVISION" ]; then
-            echo "::notice::$SITE is not serving revision $DEPLOY_REVISION - skipping (preview or superseded build)."
-            exit 0
+            # Only fine if a newer commit was deployed meanwhile, which gets its own run.
+            git fetch --quiet origin main
+            if [[ "$live_commit" =~ ^[0-9a-f]{40}$ && "$live_commit" != "$DEPLOY_COMMIT" ]] &&
+              git merge-base --is-ancestor "$DEPLOY_COMMIT" "$live_commit" &&
+              git merge-base --is-ancestor "$live_commit" origin/main; then
+              echo "::notice::$SITE already serves the newer commit $live_commit - skipping."
+              exit 0
+            fi
+            echo "::error::$SITE does not serve revision $DEPLOY_REVISION, but build '$live' of commit '$live_commit'. Not signing."
+            exit 1
+          fi
+          if [ "$live_commit" != "$DEPLOY_COMMIT" ]; then
+            echo "::error::$SITE reports commit '$live_commit' for this build, not $DEPLOY_COMMIT. Not signing."
+            exit 1
           fi
           if ! diff -u vailnote-build.json live.json; then
             echo "::error::$SITE does not serve what $DEPLOY_COMMIT builds to. Not signing."

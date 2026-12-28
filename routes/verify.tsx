@@ -3,13 +3,16 @@ import PageShell from '../components/PageShell.tsx';
 
 const VERIFY_COMMANDS = `curl -fsSL https://vailnote.com/.well-known/vailnote-build.json -o vailnote-build.json
 
-commit=$(gh attestation verify vailnote-build.json \\
+signed=$(gh attestation verify vailnote-build.json \\
   --repo emilkrebs/VailNote \\
   --signer-workflow emilkrebs/VailNote/.github/workflows/site-attest.yml \\
   --source-ref refs/heads/main \\
   --predicate-type https://vailnote.com/attestation/live-build/v1 \\
-  --format json --jq '.[0].verificationResult.statement.predicate.commit') \\
-  && echo "Signed for commit $commit"
+  --format json --jq 'map(.verificationResult.statement.predicate) | max_by(.observedAt) | .commit + " " + .observedAt') \\
+  && commit=\${signed% *} \\
+  && echo "Signed for commit $commit, seen live at \${signed#* }"
+
+git ls-remote https://github.com/emilkrebs/VailNote refs/heads/main
 
 deno run --allow-net=vailnote.com --allow-read=vailnote-build.json \\
   "https://raw.githubusercontent.com/emilkrebs/VailNote/$commit/scripts/verify-site.ts" \\
@@ -90,8 +93,7 @@ export default function VerifyPage() {
                         Needs the{' '}
                         <a href='https://cli.github.com/' target='_blank' rel='noopener noreferrer' class={linkClass}>
                             GitHub CLI
-                        </a>{' '}
-                        and{' '}
+                        </a>, git and{' '}
                         <a href='https://deno.com/' target='_blank' rel='noopener noreferrer' class={linkClass}>
                             Deno 2
                         </a>.
@@ -103,14 +105,20 @@ export default function VerifyPage() {
                         The <code class='font-mono text-ink'>gh</code>{' '}
                         command fails unless this repository's workflow signed the manifest from the main branch. The
                         Deno script comes from the signed commit and can only reach vailnote.com. It fails if a listed
-                        file differs or a page it checks loads any other script. To check the page that decrypts notes,
-                        it creates a note of random bytes that expires after 10 minutes.
+                        file differs, or if a page it checks contains any script, style or markup it does not expect. To
+                        check the page that decrypts notes, it creates a note of random bytes that expires after 10
+                        minutes.
+                    </p>
+                    <p class='mt-4 text-sm leading-relaxed text-muted'>
+                        Signatures do not expire, so compare the signed commit with the latest one on main, which{' '}
+                        <code class='font-mono text-ink'>git ls-remote</code>{' '}
+                        prints. They should be the same, except for a few minutes after a new commit.
                     </p>
 
                     <h3 class='mt-8 font-semibold text-ink'>Or rebuild it yourself</h3>
                     <p class='mt-2 text-[0.9375rem] text-muted'>
                         This removes GitHub Actions from the chain: you compare the live manifest with your own build.
-                        Also needs git and jq.
+                        Also needs jq.
                     </p>
                     <pre class={codeBlockClass}>
                         <code>{REBUILD_COMMANDS}</code>
@@ -127,6 +135,10 @@ export default function VerifyPage() {
                         <li>
                             It does not cover the code running on the server. That is why notes are encrypted before
                             they leave your browser.
+                        </li>
+                        <li>
+                            An older build stays validly signed. A compromised server could go back to one with a known
+                            bug, which is why you compare the commit with the latest one.
                         </li>
                         <li>
                             It describes the responses you got when you ran it. A compromised server could send
