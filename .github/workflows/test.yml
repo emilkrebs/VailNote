@@ -42,3 +42,17 @@ jobs:
         run: deno task test
         env:
           ARC_SECRET: test_secret_key
+
+      # The verifier only accepts markup it knows. Without this check, a page
+      # that needs something new would only fail after the deploy, in site-attest.yml.
+      - name: Check the built pages with the site verifier
+        run: |
+          set -euo pipefail
+          deno task build
+          deno serve -A --unstable-kv --port 8000 _fresh/server.js &
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://localhost:8000/
+          deno run --allow-net=localhost:8000 --allow-read=_fresh/client/.well-known/vailnote-build.json \
+            scripts/verify-site.ts http://localhost:8000 \
+            --manifest _fresh/client/.well-known/vailnote-build.json --create-note
+        env:
+          ARC_SECRET: test_secret_key

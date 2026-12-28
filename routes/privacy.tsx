@@ -12,9 +12,11 @@ export default async function Privacy() {
     return (
         <>
             <Header title='Privacy Policy' />
-            <style>
-                {CSS}
-            </style>
+            {/* Unescaped, so the CSS is valid and matches the hash in the build manifest. */}
+            <style
+                // deno-lint-ignore react-no-danger
+                dangerouslySetInnerHTML={{ __html: CSS }}
+            />
             <PageShell width='wide'>
                 <h1 class='text-title'>Privacy Policy</h1>
                 <p class='mt-3 text-[1.0625rem] leading-relaxed text-muted'>

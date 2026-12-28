@@ -1,6 +1,7 @@
 import { ArrowUpRightIcon, GithubLogoIcon } from './Icons.tsx';
 
 const links = [
+    { href: '/verify', label: 'Verify build' },
     { href: '/privacy', label: 'Privacy Policy' },
     { href: '/terms', label: 'Terms of Service' },
     { href: 'https://emilkrebs.dev/imprint', label: 'Imprint', external: true },

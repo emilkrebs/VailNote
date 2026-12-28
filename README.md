@@ -22,6 +22,9 @@ focus on user-friendliness and security.
 - 🔑 **Optional password protection**
 - ⏰ **Configurable expiration times** (10 minutes to 30 days)
 - 🚫 **No tracking or analytics**
+- 🔏 **Verifiable builds** - after every deploy, a GitHub Actions workflow rebuilds the commit from source and signs the
+  result with Sigstore only if vailnote.com serves the same static files; server code is not covered
+  ([vailnote.com/verify](https://vailnote.com/verify))
 - 🛡️ **Privacy-preserving rate-limiting** using Anonymous Rate-Limited Credentials (ARC)
   [(View Implementation)](lib/rate-limiting/)
 - 🤖 **AI-agent ready** - an official CLI ([`cli/main.ts`](cli/main.ts)) that encrypts/decrypts locally, so agents can
