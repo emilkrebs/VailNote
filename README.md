@@ -135,6 +135,26 @@ deno task cli <command>                                    # from a clone
 deno run -A https://raw.githubusercontent.com/emilkrebs/VailNote/main/cli/main.ts <command>
 ```
 
+### Verifying a release build
+
+Release artifacts are built in GitHub Actions and carry a
+[Sigstore build provenance attestation](https://docs.github.com/actions/concepts/security/artifact-attestations) - a
+keyless signature binding the artifact's SHA-256 to this repository, the workflow that built it, and the commit/tag it
+was built from.
+
+```bash
+# npm package: ships with npm provenance via trusted publishing
+npm view vailnote-cli dist.attestations
+
+# Attested binaries attached to GitHub Releases
+gh attestation verify ./vailnote-aarch64-apple-darwin \
+  --repo emilkrebs/VailNote \
+  --signer-workflow emilkrebs/VailNote/.github/workflows/cli-release.yml
+```
+
+`gh attestation verify` fails unless the binary was built by this repo's `cli-release.yml` workflow. Add
+`--source-digest <commit-sha>` to also require a specific commit.
+
 ### Usage
 
 ```bash
@@ -211,4 +231,3 @@ Notes are limited to 46 KB of plaintext (the encrypted value must fit Deno KV's 
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE.md](LICENSE.md) file for details.
-
