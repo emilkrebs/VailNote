@@ -46,7 +46,10 @@ export const app = new App<State>()
     .use(csrf({
         origin: ORIGIN,
     }))
-    .use(csp())
+    // Notes are encrypted by JavaScript and sent with fetch(). Without JavaScript, or
+    // before it has loaded, submitting the note form would POST the note unencrypted,
+    // so never let the browser submit a form itself.
+    .use(csp({ csp: ["form-action 'none'"] }))
     .use(async (ctx: Context<State>) => {
         // Skip rate limiting for read-only requests (GET/HEAD/OPTIONS). Only
         // mutating requests (e.g. POST /api/notes) are rate limited, so

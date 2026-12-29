@@ -245,3 +245,18 @@ Deno.test({
     sanitizeResources: false,
     sanitizeOps: false,
 });
+
+Deno.test({
+    name: 'CSP - the browser may never submit the note form itself',
+    fn: async () => {
+        const { app } = await import('../main.ts');
+        // File-system routes only exist in a build, so add a route behind the real middleware.
+        const handler = app.get('/csp-test', () => new Response()).handler();
+        const response = await handler(new Request('http://localhost/csp-test'));
+        const policy = response.headers.get('Content-Security-Policy') ?? '';
+        const formActions = policy.split('; ').filter((directive) => directive.startsWith('form-action'));
+        assertEquals(formActions, ["form-action 'none'"]);
+    },
+    sanitizeResources: false,
+    sanitizeOps: false,
+});
